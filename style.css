@@ -1,23 +1,19 @@
-* { box-sizing: border-box; }
-html, body { margin: 0; background: #1b1b1b; color: #eee; font-family: "Courier New", monospace; }
-main { max-width: 1200px; margin: 0 auto; padding: 12px; }
-#stage { position: relative; width: 100%; aspect-ratio: 16 / 9; border: 4px solid #000; box-shadow: 0 0 0 4px #555; }
-canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
-#overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  background: rgba(0, 0, 0, .55); text-align: center; padding: 20px; }
-#overlay.hidden { display: none; }
-#overlay h1 { font-size: clamp(28px, 6vw, 64px); margin: 0 0 8px; color: #f2c230; text-shadow: 4px 4px 0 #5a3d00; letter-spacing: 4px; }
-#overlay h2 { font-size: clamp(20px, 3.5vw, 36px); margin: 0 0 8px; text-shadow: 3px 3px 0 #000; }
-#overlay p { margin: 4px 0; text-shadow: 2px 2px 0 #000; max-width: 640px; }
-#overlay .keys { display: flex; gap: 24px; flex-wrap: wrap; justify-content: center; margin: 12px 0; }
-#overlay .keys div { background: rgba(0,0,0,.5); border: 2px solid #777; padding: 8px 12px; }
-button { font: bold 16px "Courier New", monospace; color: #fff; background: #6d6d6d; border: 3px solid;
-  border-color: #a8a8a8 #3a3a3a #3a3a3a #a8a8a8; padding: 8px 14px; cursor: pointer; user-select: none; touch-action: manipulation; }
-button:active { border-color: #3a3a3a #a8a8a8 #a8a8a8 #3a3a3a; }
-button.fire { background: #a33; }
-#overlay button { margin-top: 14px; font-size: 20px; background: #4a7d2a; }
-#controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
-#who { font-weight: bold; min-width: 150px; }
-#hint { opacity: .7; font-size: 14px; }
-.foot { opacity: .6; font-size: 13px; }
-.foot a { color: #9cf; }
+* { margin:0; padding:0; box-sizing:border-box; }
+html, body { width:100%; height:100%; overflow:hidden; background:#1a1a2e; font-family:'Courier New',monospace; }
+#stage { position:relative; display:flex; justify-content:center; align-items:center; }
+#hud { position:relative; display:flex; justify-content:center; align-items:center; }
+#hud canvas#gameCanvas { image-rendering:pixelated; image-rendering:-moz-crisp-edges; image-rendering:crisp-edges; max-width:100%; max-height:calc(100vh - 60px); }
+#hud > .overlay-container { position:absolute; inset:0; pointer-events:none; }
+#hud > .overlay-container canvas { position:absolute; top:0; left:0; }
+#overlay { position:absolute; inset:0; display:flex; flex-direction:column; justify-content:center; align-items:center; background:rgba(0,0,0,.82); color:#fff; text-align:center; padding:20px; pointer-events:auto; z-index:10; }
+#overlay.hidden { display:none; }
+#overlay h1 { font-size:42px; margin-bottom:10px; text-shadow:3px 3px 0 #000,0 0 20px rgba(255,255,255,.3); letter-spacing:6px; }
+#overlay h2 { font-size:30px; margin-bottom:10px; text-shadow:2px 2px 0 #000; }
+#overlay p { font-size:14px; max-width:500px; line-height:1.5; margin:8px 0; }
+#overlay .keys { display:flex; gap:30px; margin:16px 0; text-align:left; font-size:13px; flex-wrap:wrap; justify-content:center; }
+#overlay button { margin-top:16px; padding:12px 32px; font-size:18px; font-family:inherit; border:2px solid #fff; background:rgba(255,255,255,.1); color:#fff; cursor:pointer; letter-spacing:2px; transition:background .15s; }
+#overlay button:hover { background:rgba(255,255,255,.25); }
+#controls { position:fixed; bottom:0; left:0; right:0; display:flex; justify-content:center; gap:8px; padding:6px; background:rgba(0,0,0,.6); z-index:5; }
+#controls button { width:48px; height:40px; font-size:18px; border:1px solid rgba(255,255,255,.3); background:rgba(255,255,255,.08); color:#fff; border-radius:4px; cursor:pointer; touch-action:none; }
+#controls button:active { background:rgba(255,255,255,.25); }
+@media (min-width:769px) { #controls { display:none; } }

@@ -1,28 +1,33 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="de">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ballerburg – Block-Edition</title>
-<link rel="stylesheet" href="style.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=960">
+  <title>Ballerburg 3D</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.163.0/build/three.module.js"
+    }
+  }
+  </script>
 </head>
 <body>
-<main>
   <div id="stage">
-    <canvas id="game" width="960" height="540"></canvas>
+    <canvas id="gameCanvas" width="960" height="572"></canvas>
     <div id="overlay"></div>
   </div>
   <div id="controls">
-    <span id="who"></span>
-    <button type="button" tabindex="-1" data-act="up">Winkel +</button>
-    <button type="button" tabindex="-1" data-act="down">Winkel −</button>
-    <button type="button" tabindex="-1" data-act="less">Kraft −</button>
-    <button type="button" tabindex="-1" data-act="more">Kraft +</button>
-    <button type="button" tabindex="-1" data-act="fire" class="fire">Feuer!</button>
-    <span id="hint"></span>
+    <button data-act="angle-up">W</button>
+    <button data-act="angle-down">S</button>
+    <button data-act="power-down">A</button>
+    <button data-act="power-up">D</button>
+    <button data-act="fire" style="background:rgba(255,80,80,.3)">Feuer!</button>
   </div>
-  <p class="foot">Hommage an <a href="https://de.wikipedia.org/wiki/Ballerburg">Ballerburg</a> (Eckhard Kruse, Atari ST, 1987) · Taste <b>M</b> = Ton an/aus</p>
-</main>
-<script src="game.js"></script>
+  <script type="module">
+    await import('./render3d.js');
+    await import('./game3d.js');
+  </script>
 </body>
 </html>
