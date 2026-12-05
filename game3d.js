@@ -209,7 +209,7 @@ const ball = (() => {
   const sfx = (() => {
     let ac=null,noise=null,muted=false;
     function init(){if(ac)return;const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;ac=new AC();noise=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;}
-    function burst(dur,freq,vol){if(!ac||muted)return;const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain(),t=ac.currentTime;s.buffer=noise;f.type='lowpass';f.frequency.value=freq;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToAtime(.001,t+dur);s.connect(f);f.connect(g);g.connect(ac.destination);s.start(t);s.stop(t+dur);}
+    function burst(dur,freq,vol){if(!ac||muted)return;const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain(),t=ac.currentTime;s.buffer=noise;f.type='lowpass';f.frequency.value=freq;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);s.connect(f);f.connect(g);g.connect(ac.destination);s.start(t);s.stop(t+dur);}
     return{init,shot:()=>burst(.25,1800,.5),boom:()=>{burst(.9,450,.9);burst(.25,3000,.3);},toggle(){muted=!muted;showBanner(muted?'Ton aus':'Ton an',1);}};
   })();
 
@@ -256,7 +256,8 @@ const ball = (() => {
   // ---------------------------------------------------------------- External API
   window.__baller = {
    get state(){return state;}, get cur(){return cur;}, get wind(){return wind;}, set wind(v){wind=v;},
-   players, proj, particles, banner, clouds, shake, canvas, world, tex,
+   get proj(){return proj;}, get particles(){return particles;}, get world(){return world;},
+   players, banner, clouds, shake, canvas, tex,
    get: (x,y) => get(x,y), fire, startGame, step, switchCannon,
    tick: dt => update(dt, performance.now()),
   };
