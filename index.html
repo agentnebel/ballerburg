@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ballerburg</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{overflow:hidden;background:#111;font-family:monospace}
+canvas{display:block}
+#hud{position:fixed;top:10px;left:50%;transform:translateX(-50%);color:#fff;text-align:center;
+  font-size:13px;text-shadow:1px 1px 2px #000;pointer-events:none;z-index:1;opacity:.8}
+#hud h1{font-size:22px;margin-bottom:4px}
+#controls{position:fixed;bottom:12px;left:0;right:0;display:flex;justify-content:space-between;
+  padding:0 16px;color:#fff;font-size:11px;text-shadow:1px 1px 2px #000;pointer-events:none;z-index:1;opacity:.6}
+#start{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;
+  background:rgba(0,0,0,.7);z-index:10;color:#fff;font-size:18px;text-align:center}
+#start h1{font-size:42px;margin-bottom:12px;color:#f97}
+#start p{font-size:14px;opacity:.7;margin:3px 0}
+#start .go{margin-top:24px;font-size:22px;animation:pulse 1.2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+</style>
+</head>
+<body>
+<div id="hud">
+  <h1>🏰 Ballerburg</h1>
+  <div id="info">WASD + Leertaste = Spieler 1 &nbsp;|&nbsp; Pfeiltasten + ↑ = Spieler 2</div>
+</div>
+<div id="start">
+  <h1>🏰 Ballerburg</h1>
+  <p>2-Spieler Kugelburg – Minecraft-Style</p>
+  <p class="go">Drücke ENTER zum Starten</p>
+</div>
+
+<script type="importmap">
+{
+  "imports":{
+    "three":"https://cdn.jsdelivr.net/npm/three@0.163.0/build/three.module.js",
+    "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.163.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module">
+import*as THREE from'three';
+import{PointerLockControls}from'three/addons/controls/PointerLockControls.js';
+
+/* ── Renderer / Scene ─────────────────────────────── */
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x87ceeb);
+scene.fog=new THREE.Fog(0x87ceeb,60,120);
+
+const camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.1,200);
+
+/* ── Lights ────────────────────────────────────────── */
+scene.add(new THREE.AmbientLight(0xffffff,.55));
+const sun=new THREE.DirectionalLight(0xfff5e0,.9);
+sun.position.set(30,50,20);
+sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);
+sun.shadow.camera.left=-50;sun.shadow.camera.right=50;
+sun.shadow.camera.top=50;sun.shadow.camera.bottom=-50;
+scene.add(sun);
+scene.add(new THREE.HemisphereLight(0x87ceeb,0x556b2f,.3));
+
+/* ── Voxel Texture Factory ────────────────────────── */
+function tex(c1,c2){
+  const cv=document.createElement('canvas');cv.width=cv.height=64;
+  const x=cv.getContext('2d');
+  x.fillStyle=c1;x.fillRect(0,0,64,64);
+  for(let i=0;i<80;i++){
+    const px=Math.floor(Math.random()*8)*8,py=Math.floor(Math.random()*8)*8;
+    x.fillStyle=c2;x.globalAlpha=.12+Math.random()*.15;
+    x.fillRect(px,py,8,8);
+  }
+  const t=new THREE.CanvasTexture(cv);t.magFilter=THREE.NearestFilter;return t;
+}
+const T={
+  grass:new THREE.MeshStandardMaterial({map:tex('#4a8c3f','#2d6b24')}),
+  dirt:new THREE.MeshStandardMaterial({map:tex('#8b6b3a','#6b4f2a')}),
+  stone:new THREE.MeshStandardMaterial({map:tex('#888','#666')}),
+  brick:new THREE.MeshStandardMaterial({map:tex('#b55','#833')}),
+  wood:new THREE.MeshStandardMaterial({map:tex('#9a7b4f','#7a5b3f')}),
+  orange:new THREE.MeshStandardMaterial({map:tex('#e87','#c65')}),
+  blue:new THREE.MeshStandardMaterial({map:tex('#58f','#36d')}),
+  red:new THREE.MeshStandardMaterial({map:tex('#e44','#c22')}),
+  green:new THREE.MeshStandardMaterial({map:tex('#4c4','#2a2')}),
+  yellow:new THREE.MeshStandardMaterial({map:tex('#ee4','#cc2')}),
+  white:new THREE.MeshStandardMaterial({map:tex('#eee','#ccc')}),
+  slide:new THREE.MeshStandardMaterial({map:tex('#f63','#d41'),metalness:.3,roughness:.4}),
+  water:new THREE.MeshStandardMaterial({map:tex('#4af','#28d'),transparent:true,opacity:.7}),
+};
+
+/* ── Instanced Meshes ──────────────────────────────── */
+const{InstancedMesh,BoxGeometry,InstancedBufferAttribute}=THREE;
+const geo=new BoxGeometry(1,1,1);
+const MAX=4000;
+
+const mesh=Object.fromEntries(
+  Object.entries(T).map(([k,v])=>[k,new InstancedMesh(geo,v,MAX)])
+);
+let counts=Object.fromEntries(Object.keys(T).map(k=>[k,0]));
+
+const dummy=new THREE.Object3D();
+function addVoxel(matName,x,y,z,sx=1,sy=1,sz=1){
+  const i=counts[matName]++;
+  dummy.position.set(x,y,z);dummy.scale.set(sx,sy,sz);
+  dummy.updateMatrix();
+  mesh[matName].setMatrixAt(i,dummy.matrix);
+  mesh[matName].setColorAt(i,new THREE.Color(matName==='water'?0x44aaff:0xffffff));
+}
+
+/* ── Castle Builder ────────────────────────────────── */
+const WALL=1,HF=.5;
+const FLOOR_Y=0;
+
+function wall(m,x,y,z,w,h,d){
+  for(let xi=0;xi<w;xi++)for(let yi=0;yi<h;yi++)for(let zi=0;zi<d;zi++)
+    addVoxel(m,x+xi,y+y*WALL,z+zi);
+}
+function floor(m,x,z,w,d,y=FLOOR_Y){
+  for(let xi=0;xi<w;xi++)for(let zi=0;zi<d;zi++)
+    addVoxel(m,x+xi,y,z+zi);
+}
+// stairs up from -5,-5 to 5,5 area
+for(let i=0;i<5;i++) for(let j=0;j<=i;j++) addVoxel('brick',-3+i,-1+j,-3,1,1,1);
+for(let i=0;i<5;i++) for(let j=0;j<=i;j++) addVoxel('brick',3-i,-1+j,-3,1,1,1);
+
+// Main castle base 20x20
+floor('grass',-10,-10,20,20);
+wall('stone',-10,-1,-10,20,3,1);
+wall('stone',-10,-1,9,20,3,1);
+wall('stone',-10,-1,-10,1,3,20);
+wall('stone',10,-1,-10,1,3,20);
+
+// Towers
+wall('brick',-12,-1,-12,3,6,3);
+wall('brick',10,-1,-12,3,6,3);
+wall('brick',-12,-1,9,3,6,3);
+wall('brick',10,-1,9,3,6,3);
+
+// Tower tops (pointed)
+for(let t of[[-12,-12],[10,-12],[-12,9],[10,9]]){
+  wall('brick',t[0],5,t[1],3,1,3);
+  addVoxel('orange',t[0]+1,6,t[1]+1,1,1,1);
+}
+
+// Ball pit walls (inside, 10x10)
+const pit=-4;
+wall('orange',pit,-1,pit,9,3,1);
+wall('orange',pit,-1,pit+8,9,3,1);
+wall('orange',pit,-1,pit,1,3,9);
+wall('orange',pit+8,-1,pit,1,3,9);
+
+// Hammock (blue)
+for(let i=0;i<7;i++){
+  const yy=Math.round(Math.sin(i/6*Math.PI)*1.5*10)/10;
+  addVoxel('blue',-1+i,1+yy,2);
+}
+
+/* ── Slide ─────────────────────────────────────────── */
+// Slide tower at right side
+wall('yellow',14,-1,14,4,5,4);
+// Ramp voxels curving down into pit
+for(let i=0;i<10;i++){
+  const x=14+i*.8, y=5-i*.5, z=14-i*1.1;
+  addVoxel('slide',Math.round(x),Math.round(y),Math.round(z),1,.3,1);
+}
+
+/* ── Climbing Wall ─────────────────────────────────── */
+wall('green',-2,-1,-7,6,4,1);
+// Holds
+for(let i=0;i<8;i++){
+  addVoxel('white',-1+Math.floor(Math.random()*4),1+Math.floor(Math.random()*3),-7,1,.3,1);
+}
+
+/* ── Ball Pit ──────────────────────────────────────── */
+// Ball floor (shallow)
+floor('water',pit,pit,8,8,0);
+
+// Colored balls
+const BALL_COLORS=['red','blue','yellow','green','orange','white'];
+const balls=[];
+const ballGeo=new THREE.SphereGeometry(.25,8,6);
+
+for(let i=0;i<250;i++){
+  const m=new THREE.MeshStandardMaterial({
+    color:BALL_COLORS[Math.floor(Math.random()*BALL_COLORS.length)]
+  });
+  const b=new THREE.Mesh(ballGeo,m);
+  b.position.set(pit+.5+Math.random()*8, Math.random()*.5+.25, pit+.5+Math.random()*8);
+  b.castShadow=true;
+  b.userData={vx:0,vy:0,vz:0,r:.25};
+  scene.add(b);
+  balls.push(b);
+}
+
+/* ── Environment ───────────────────────────────────── */
+// Ground outside
+floor('grass',-30,-30,60,60,-1);
+// Trees
+for(let i=0;i<12;i++){
+  const tx=-25+Math.random()*50,tz=-25+Math.random()*50;
+  if(Math.abs(tx)<12&&Math.abs(tz)<12)continue;
+  wall('wood',tx,-1,tz,1,4,1);
+  wall('green',tx-1,3,tz-1,3,3,3);
+}
+
+// Update all instanced meshes
+Object.values(mesh).forEach(m=>{m.count=0;m.instanceMatrix.needsUpdate=true;
+  if(m.instanceColor)m.instanceColor.needsUpdate=true;});
+Object.entries(counts).forEach(([k,c])=>mesh[k].count=c);
+
+/* ── Players ───────────────────────────────────────── */
+const PLAYER_SIZE=.6, PLAYER_H=1.2;
+function makePlayer(color,px,pz){
+  const group=new THREE.Group();
+  const body=new THREE.Mesh(
+    new THREE.BoxGeometry(PLAYER_SIZE,PLAYER_H,.4),
+    new THREE.MeshStandardMaterial({color})
+  );
+  body.position.y=PLAYER_H/2;body.castShadow=true;group.add(body);
+  // Head
+  const head=new THREE.Mesh(
+    new THREE.BoxGeometry(.45,.45,.45),
+    new THREE.MeshStandardMaterial({color:0xffcc99})
+  );
+  head.position.y=PLAYER_H+.22;head.castShadow=true;group.add(head);
+  group.position.set(px,0,pz);
+  group.userData={vy:0,onGround:true,shootCD:0};
+  scene.add(group);
+  return group;
+}
+
+const p1=makePlayer(0xff4444,-2,0);
+const p2=makePlayer(0x4444ff,2,0);
+
+/* ── Cannonballs ───────────────────────────────────── */
+const shots=[];
+const shotGeo=new THREE.SphereGeometry(.2,8,6);
+const shotMat=new THREE.MeshStandardMaterial({color:0x222});
+
+function shoot(player,angle,pow){
+  if(player.userData.shootCD>0)return;
+  const s=new THREE.Mesh(shotGeo,shotMat);
+  s.position.copy(player.position);
+  s.position.y+=PLAYER_H+.3;
+  const dir=new THREE.Vector3(0,0,-1).applyQuaternion(player.quaternion);
+  s.userData={vx:dir.x*2.5*pow,vy:Math.sin(angle*Math.PI/180)*2.5*pow,
+    vz:dir.z*2.5*pow,life:180};
+  s.castShadow=true;
+  scene.add(s);
+  shots.push(s);
+  player.userData.shootCD=30;
+}
+
+/* ── Input ─────────────────────────────────────────── */
+const keys={};
+addEventListener('keydown',e=>{keys[e.code]=true;
+  if(e.code==='Enter'&&!started){startGame();e.preventDefault();}});
+addEventListener('keyup',e=>keys[e.code]=false);
+
+let started=false;
+const startEl=document.getElementById('start');
+function startGame(){
+  started=true;startEl.style.display='none';
+  renderer.domElement.addEventListener('click',()=>{
+    if(!pointerLocked){
+      renderer.domElement.requestPointerLock();
+    }
+  });
+}
+let pointerLocked=false;
+document.addEventListener('pointerlockchange',()=>{
+  pointerLocked=!!document.pointerLockElement;
+});
+
+/* Camera target */
+const camOffset=new THREE.Vector3(0,8,12);
+
+/* ── Game Loop ─────────────────────────────────────── */
+const clock=new THREE.Clock();
+const GRAVITY=-.015, JUMP=.18, MOVE=.12;
+
+function updatePlayer(p,up,down,left,right,jump,shootKey){
+  // Movement
+  const fwd=new THREE.Vector3(0,0,-1).applyQuaternion(p.quaternion);
+  const rgt=new THREE.Vector3(1,0,0).applyQuaternion(p.quaternion);
+  fwd.y=0;fwd.normalize();rgt.y=0;rgt.normalize();
+
+  const vel=new THREE.Vector3();
+  if(keys[up])vel.add(fwd);
+  if(keys[down])vel.sub(fwd);
+  if(keys[left])vel.sub(rgt);
+  if(keys[right])vel.add(rgt);
+  if(vel.length()>0)vel.normalize().multiplyScalar(MOVE);
+
+  // Rotate player to face movement direction
+  if(vel.lengthSq()>0){
+    const lookAt=new THREE.Vector3(p.position.x+vel.x,p.position.y,p.position.z+vel.z);
+    p.lookAt(lookAt);
+  }
+
+  // Gravity + jump
+  if(keys[jump]&&p.userData.onGround){
+    p.userData.vy=JUMP;p.userData.onGround=false;
+  }
+  p.userData.vy+=GRAVITY;
+
+  p.position.x+=vel.x;
+  p.position.y+=p.userData.vy;
+  p.position.z+=vel.z;
+
+  // Ground collision
+  if(p.position.y<=0){
+    p.position.y=0;p.userData.vy=0;p.userData.onGround=true;
+  }
+
+  // Clamp to bounds
+  p.position.x=THREE.MathUtils.clamp(p.position.x,-28,28);
+  p.position.z=THREE.MathUtils.clamp(p.position.z,-28,28);
+
+  // Ball collision
+  for(const b of balls){
+    const dx=p.position.x-b.position.x;
+    const dz=p.position.z-b.position.z;
+    const dy=p.position.y+.6-b.position.y;
+    const dist=Math.sqrt(dx*dx+dy*dy+dz*dz);
+    if(dist<.8){
+      const force=.08;
+      b.userData.vx+=dx/dist*force;
+      b.userData.vy+=Math.abs(dy)/dist*force*.5;
+      b.userData.vz+=dz/dist*force;
+    }
+  }
+
+  // Shooting
+  if(keys[shootKey]){
+    shoot(p,60,1.5);
+    keys[shootKey]=false; // one shot per press
+  }
+  if(p.userData.shootCD>0)p.userData.shootCD--;
+}
+
+function updateBalls(){
+  for(const b of balls){
+    b.userData.vy+=GRAVITY*.5;
+    b.position.x+=b.userData.vx;
+    b.position.y+=b.userData.vy;
+    b.position.z+=b.userData.vz;
+
+    // Damping
+    b.userData.vx*=.96;b.userData.vy*=.96;b.userData.vz*=.96;
+
+    // Ball pit floor
+    if(b.position.y<.25){b.position.y=.25;b.userData.vy*=-.4;}
+    // Ceiling
+    if(b.position.y>10){b.position.y=10;b.userData.vy=0;}
+
+    // Keep in bounds
+    const bMin=-28,bMax=28;
+    if(b.position.x<bMin){b.position.x=bMin;b.userData.vx*=-.5;}
+    if(b.position.x>bMax){b.position.x=bMax;b.userData.vx*=-.5;}
+    if(b.position.z<bMin){b.position.z=bMin;b.userData.vz*=-.5;}
+    if(b.position.z>bMax){b.position.z=bMax;b.userData.vz*=-.5;}
+  }
+}
+
+function updateShots(){
+  for(let i=shots.length-1;i>=0;i--){
+    const s=shots[i];
+    s.userData.vy+=GRAVITY*.8;
+    s.position.x+=s.userData.vx*.1;
+    s.position.y+=s.userData.vy*.1;
+    s.position.z+=s.userData.vz*.1;
+    s.userData.life--;
+
+    // Hit ground
+    if(s.position.y<=.2||s.userData.life<=0){
+      scene.remove(s);shots.splice(i,1);
+      continue;
+    }
+
+    // Hit a player?
+    for(const p of[p1,p2]){
+      const dx=s.position.x-p.position.x;
+      const dy=s.position.y-(p.position.y+.6);
+      const dz=s.position.z-p.position.z;
+      if(dx*dx+dy*dy+dz*dz<1){
+        p.userData.vy=.15;
+        p.position.x+=dx*.1;
+        p.position.z+=dz*.1;
+      }
+    }
+    // Scatter balls
+    for(const b of balls){
+      const dx=s.position.x-b.position.x;
+      const dy=s.position.y-b.position.y;
+      const dz=s.position.z-b.position.z;
+      if(dx*dx+dy*dy+dz*dz<1){
+        b.userData.vx+=dx*.3;
+        b.userData.vy+=.15;
+        b.userData.vz+=dz*.3;
+      }
+    }
+  }
+}
+
+/* ── Camera ────────────────────────────────────────── */
+function updateCamera(){
+  const mid=new THREE.Vector3().lerpVectors(p1.position,p2.position,.5);
+  const spread=new THREE.Vector3().subVectors(p1.position,p2.position);
+  const sLen=Math.max(spread.length(),4);
+  const camPos=mid.clone();
+  camPos.y+=7+sLen*.15;
+  camPos.z+=10;
+  camera.position.lerp(camPos,.08);
+  camera.lookAt(mid.x,mid.y+.5,mid.z);
+}
+
+/* ── Clouds ────────────────────────────────────────── */
+for(let i=0;i<8;i++){
+  const cloud=new THREE.Group();
+  for(let j=0;j<5;j++){
+    const c=new THREE.Mesh(
+      new THREE.BoxGeometry(3+Math.random()*3,1.5,2+Math.random()*2),
+      new THREE.MeshStandardMaterial({color:0xffffff,transparent:true,opacity:.8})
+    );
+    c.position.set(j*2.5,Math.random()*.5,Math.random()*2);
+    cloud.add(c);
+  }
+  cloud.position.set(-40+Math.random()*80,15+Math.random()*10,-40+Math.random()*80);
+  cloud.userData.speed=.005+Math.random()*.01;
+  scene.add(cloud);
+}
+
+/* ── Resize ────────────────────────────────────────── */
+addEventListener('resize',()=>{
+  camera.aspect=innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+});
+
+/* ── Loop ──────────────────────────────────────────── */
+function animate(){
+  requestAnimationFrame(animate);
+  const dt=clock.getDelta();
+
+  if(started){
+    updatePlayer(p1,'KeyW','KeyS','KeyA','KeyD','Space','KeyE');
+    updatePlayer(p2,'ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftRight','Numpad0');
+
+    updateBalls();
+    updateShots();
+    updateCamera();
+
+    // Clouds
+    scene.children.forEach(c=>{
+      if(c.userData.speed){
+        c.position.x+=c.userData.speed;
+        if(c.position.x>60)c.position.x=-60;
+      }
+    });
+  }
+
+  renderer.render(scene,camera);
+}
+
+camera.position.set(0,15,20);
+camera.lookAt(0,0,0);
+animate();
+
+</script>
+</body>
+</html>
