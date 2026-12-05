@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=960">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ballerburg 3D</title>
   <link rel="stylesheet" href="style.css">
   <script type="importmap">
@@ -19,11 +19,12 @@
     <div id="overlay"></div>
   </div>
   <div id="controls">
-    <button data-act="angle-up">W</button>
-    <button data-act="angle-down">S</button>
-    <button data-act="power-down">A</button>
-    <button data-act="power-up">D</button>
-    <button data-act="fire" style="background:rgba(255,80,80,.3)">Feuer!</button>
+    <button type="button" data-act="up" aria-label="Winkel erhöhen">↑</button>
+    <button type="button" data-act="down" aria-label="Winkel senken">↓</button>
+    <button type="button" data-act="less" aria-label="Kraft verringern">−</button>
+    <button type="button" data-act="more" aria-label="Kraft erhöhen">+</button>
+    <button type="button" data-act="switch" aria-label="Kanone wechseln">↔</button>
+    <button type="button" data-act="fire">Feuer</button>
   </div>
   <script type="module">
     await import('./render3d.js');

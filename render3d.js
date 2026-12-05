@@ -79,7 +79,8 @@ function init3d(canvas) {
 
   renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setSize(W, totalH);
+  renderer.setSize(W, totalH, false);
+  renderer.domElement.className = 'game-view';
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.1;
   container.insertBefore(renderer.domElement, canvas.nextSibling);
@@ -90,8 +91,8 @@ function init3d(canvas) {
 
   // Camera – angled side view
   camera = new THREE.PerspectiveCamera(40, W / totalH, 1, 2000);
-  camera.position.set(40, 160, 140);
-  camera.lookAt(40, 20, 0);
+  camera.position.set(40, 75, 67);
+  camera.lookAt(40, 21, 0);
 
   // Lighting
   scene.add(new THREE.AmbientLight(0x9ec0ff, 0.7));
@@ -127,9 +128,8 @@ function init3d(canvas) {
   cloudMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   cloudMesh.count = 0; cloudMesh.visible = false; scene.add(cloudMesh);
 
-  // King
-  entities.king = new THREE.Group(); scene.add(entities.king);
-  entities.cannons = [];
+  // Kings and cannons
+  entities.pieces = new THREE.Group(); scene.add(entities.pieces);
 
   // Projectile
   entities.projectile = new THREE.Mesh(
@@ -157,7 +157,7 @@ function init3d(canvas) {
   // HUD canvas
   const hudCanvas = document.createElement('canvas');
   hudCanvas.width = W; hudCanvas.height = 32;
-  hudCanvas.style.cssText = `position:absolute;top:0;left:0;width:${W}px;height:32px;pointer-events:none;image-rendering:pixelated;`;
+  hudCanvas.className = 'game-hud';
   container.appendChild(hudCanvas);
   entities.hudCtx = hudCanvas.getContext('2d');
 
@@ -179,7 +179,7 @@ function rebuildWorld() {
       const i = mesh.count;
       if (i >= MAX_INSTANCES) break;
       const [wx, wy] = gameTo3D(x, y);
-      _tmpMat.setPosition(wx, wy, 0);
+      _tmpMat.makeTranslation(wx, wy, 0);
       mesh.setMatrixAt(i, _tmpMat);
       mesh.count++; mesh.visible = true;
     }
@@ -187,30 +187,71 @@ function rebuildWorld() {
   for (const m of Object.values(blockMeshes)) m.instanceMatrix.needsUpdate = true;
 }
 
-function renderFrame(now) {
-  if (!scene) return;
+function renderPieces(b, activeTeam) {
+  const pieces = entities.pieces;
+  pieces.traverse(node => {
+    if (node.isMesh) { node.geometry.dispose(); node.material.dispose(); }
+  });
+  pieces.clear();
+  for (let i = 0; i < 2; i++) {
+    const p = b.players[i], k = p.king, dir = i === 0 ? 1 : -1;
+    const col = i === 0 ? 0xe74c3c : 0x3498db;
+    if (k.alive) {
+      const [wx, wy] = gameTo3D(k.x + 0.5, k.y + 1);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.0, 0.6), new THREE.MeshStandardMaterial({ color: col }));
+      body.position.set(wx, wy, 0); pieces.add(body);
+      const crown = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.25, 0.7), new THREE.MeshStandardMaterial({ color: 0xf2c230 }));
+      crown.position.set(wx, wy + 0.62, 0); pieces.add(crown);
+      const face = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.1), new THREE.MeshStandardMaterial({ color: 0xe8b48a }));
+      face.position.set(wx, wy + 0.25, 0.3); pieces.add(face);
+      for (const dx of [-0.1, 0.1]) {
+        const eye = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.12), new THREE.MeshStandardMaterial({ color: 0x222222 }));
+        eye.position.set(wx + dx, wy + 0.3, 0.35); pieces.add(eye);
+      }
+    }
+    for (const c of p.cannons) {
+      if (!c.alive) continue;
+      const [wx, wy] = gameTo3D(c.x + 0.5, c.y + 0.62);
+      const group = new THREE.Group(); group.position.set(wx, wy, 0);
+      group.add(new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.25, 0.6), new THREE.MeshStandardMaterial({ color: 0x5a3d1e })));
+      for (const dx of [-0.35, 0.35]) {
+        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.2, 6), new THREE.MeshStandardMaterial({ color: 0x2b2b2b }));
+        wheel.rotation.x = Math.PI / 2; wheel.position.set(dx, -0.1, 0); group.add(wheel);
+      }
+      const angle = c.angle * Math.PI / 180;
+      const pivot = new THREE.Group();
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 1.0, 6), new THREE.MeshStandardMaterial({ color: 0x3a3a3a, metalness: 0.4 }));
+      barrel.rotation.z = Math.PI / 2; barrel.position.x = dir * 0.5; pivot.add(barrel);
+      pivot.rotation.z = dir * angle;
+      group.add(pivot);
+      if (i === activeTeam && p.cannons[p.sel] === c) {
+        const n = Math.round(c.power / 5);
+        for (let d = 0; d < n; d++) {
+          const dist = 1.5 + d * 0.6;
+          const dot = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2),
+            new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 1 - d / (n + 2) }));
+          dot.position.set(dir * dist * Math.cos(angle), dist * Math.sin(angle), 0);
+          group.add(dot);
+        }
+      }
+      pieces.add(group);
+    }
+  }
+}
+
+function renderFrame(now, worldDirty) {
   const b = window.__baller;
-  if (!b) return;
-  scene.background = new THREE.Color('#78a7ff');
-  scene.fog = new THREE.Fog('#c4dcff', 300, 800);
+  if (!scene || !b) return;
 
-  // Shake
-  if (b.shake > 0) {
-    camera.position.set(40 + (Math.random() - 0.5) * 4 * b.shake, 160 + (Math.random() - 0.5) * 4 * b.shake, 140);
-  } else { camera.position.set(40, 160, 140); }
-  camera.lookAt(40, 20, 0);
-
-  rebuildWorld();
+  if (worldDirty) rebuildWorld();
 
   // Clouds
   let ci = 0;
   if (b.clouds) {
     for (const cl of b.clouds) {
       for (const [cx, cy] of cl.cells) {
-        const px = cl.x + cx * 12;
-        const py = (45 - cl.y / 12) * 12;
-        _tmpMat.makeTranslation(px, py, -50);
-        _tmpMat.scale(new THREE.Vector3(12, 12 * (cy === 0 ? 0.5 : 1), 3.6));
+        _tmpMat.makeScale(1, cy === 0 ? 0.5 : 1, 0.3);
+        _tmpMat.setPosition(cl.x / 12 + cx, 45 - cl.y / 12 - cy, -8);
         cloudMesh.setMatrixAt(ci++, _tmpMat);
       }
     }
@@ -218,62 +259,13 @@ function renderFrame(now) {
     cloudMesh.instanceMatrix.needsUpdate = true;
   }
 
-  // King
-  entities.king.clear();
-  if (b.players) {
-    for (let i = 0; i < 2; i++) {
-      const k = b.players[i].king;
-      if (!k || !k.alive) continue;
-      const [wx, wy] = gameTo3D(k.x + 0.5, k.y + 1);
-      const col = i === 0 ? 0xe74c3c : 0x3498db;
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.0, 0.6), new THREE.MeshStandardMaterial({ color: col }));
-      body.position.set(wx, wy, 0); entities.king.add(body);
-      const crown = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.25, 0.7), new THREE.MeshStandardMaterial({ color: 0xf2c230 }));
-      crown.position.set(wx, wy + 0.62, 0); entities.king.add(crown);
-      const face = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.1), new THREE.MeshStandardMaterial({ color: 0xe8b48a }));
-      face.position.set(wx, wy + 0.25, 0.3); entities.king.add(face);
-      for (const dx of [-0.1, 0.1]) {
-        const eye = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.12), new THREE.MeshStandardMaterial({ color: 0x222222 }));
-        eye.position.set(wx + dx, wy + 0.3, 0.35); entities.king.add(eye);
-      }
-    }
-  }
-
-  // Cannons
-  for (const g of entities.cannons) scene.remove(g);
-  entities.cannons = [];
-  if (b.players) {
-    for (let i = 0; i < 2; i++) {
-      const p = b.players[i]; const dir = i === 0 ? 1 : -1;
-      const col = i === 0 ? 0xe74c3c : 0x3498db;
-      const active = (b.state === 'aim' || b.state === 'flight') && b.cur === i;
-      for (const c of p.cannons) {
-        if (!c.alive) continue;
-        const [wx, wy] = gameTo3D(c.x + 0.5, c.y + 0.62);
-        const group = new THREE.Group(); group.position.set(wx, wy, 0);
-        group.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.25, 0.6), new THREE.MeshStandardMaterial({ color: 0x5a3d1e }))));
-        for (const dx of [-0.35, 0.35]) {
-          const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.2, 6), new THREE.MeshStandardMaterial({ color: 0x2b2b2b }));
-          wheel.rotation.x = Math.PI / 2; wheel.position.set(dx, -0.1, 0); group.add(wheel);
-        }
-        const pivot = new THREE.Group();
-        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 1.0, 6), new THREE.MeshStandardMaterial({ color: 0x3a3a3a, metalness: 0.4 }));
-        barrel.rotation.z = Math.PI / 2; barrel.position.x = dir * 0.5; pivot.add(barrel);
-        pivot.rotation.z = dir > 0 ? c.angle * Math.PI / 180 : -c.angle * Math.PI / 180;
-        group.add(pivot);
-        if (active && p.cannons[p.sel] === c) {
-          const n = Math.round(c.power / 5);
-          for (let d = 0; d < n; d++) {
-            const dist = 1.5 + d * 0.6;
-            const dot = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2),
-              new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 1 - d / (n + 2) }));
-            dot.position.set(dir * dist * Math.cos(c.angle * Math.PI / 180), dist * Math.sin(c.angle * Math.PI / 180), 0);
-            group.add(dot);
-          }
-        }
-        scene.add(group); entities.cannons.push(group);
-      }
-    }
+  // Rebuild these meshes only when the pieces or aiming markers have changed.
+  const activeTeam = b.state === 'aim' || b.state === 'flight' ? b.cur : -1;
+  const pieceState = JSON.stringify([activeTeam, b.players.map(p => [p.king, p.sel,
+    p.cannons.map(c => [c.x, c.y, c.alive, c.angle, c.power])])]);
+  if (pieceState !== entities.pieceState) {
+    entities.pieceState = pieceState;
+    renderPieces(b, activeTeam);
   }
 
   // Projectile
@@ -323,21 +315,27 @@ function renderFrame(now) {
   // HUD
   const ctx = entities.hudCtx;
   if (ctx) {
-    ctx.clearRect(0, 0, 960, 32);
-    ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(0, 0, 960, 32);
-    ctx.font = 'bold 14px "Courier New", monospace'; ctx.textBaseline = 'middle';
-    const teamCols = ['#e74c3c', '#3498db'], teamNames = ['ROT', 'BLAU'];
+    const w = ctx.canvas.clientWidth;
+    if (ctx.canvas.width !== w) ctx.canvas.width = w;
+    const compact = w < 760;
+    ctx.clearRect(0, 0, w, 32);
+    ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(0, 0, w, 32);
+    ctx.font = `bold ${compact ? 12 : 14}px "Courier New", monospace`; ctx.textBaseline = 'middle';
+    const teamCols = ['#ff7667', '#72caff'], teamNames = ['ROT', 'BLAU'];
     for (let i = 0; i < 2; i++) {
       const p = b.players[i], c = p.cannons[p.sel];
       const alive = p.cannons.filter(k => k.alive).length;
       const mark = i === b.cur && (b.state === 'aim' || b.state === 'flight') ? '▶ ' : '';
-      const txt = `${mark}${teamNames[i]}  Winkel ${Math.round(c.angle)}°  Kraft ${Math.round(c.power)}  Kanonen ${alive}/${p.cannons.length}`;
+      const angle = Math.round(c.angle), power = Math.round(c.power);
+      const txt = compact ? `${mark}${teamNames[i]} ${angle}° · ${power} · ${alive}/${p.cannons.length}`
+        : `${mark}${teamNames[i]}  Winkel ${angle}°  Kraft ${power}  Kanonen ${alive}/${p.cannons.length}`;
       ctx.fillStyle = teamCols[i];
       ctx.textAlign = i === 0 ? 'left' : 'right';
-      ctx.fillText(txt, i === 0 ? 10 : 950, 17);
+      ctx.fillText(txt, i === 0 ? 8 : w - 8, compact ? 8 : 17);
     }
     ctx.textAlign = 'center'; ctx.fillStyle = '#ffffff';
-    ctx.fillText(b.wind === 0 ? 'Windstill' : `Wind ${Math.abs(b.wind).toFixed(1).replace('.', ',')}`, 480, 17);
+    const wind = b.wind === 0 ? 'Windstill' : `Wind ${b.wind < 0 ? '←' : '→'} ${Math.abs(b.wind).toFixed(1).replace('.', ',')}`;
+    ctx.fillText(wind, w / 2, compact ? 24 : 17);
     if (b.banner && b.state !== 'menu') {
       ctx.globalAlpha = Math.max(0, b.banner.t / 0.4);
       ctx.font = 'bold 24px "Courier New", monospace';

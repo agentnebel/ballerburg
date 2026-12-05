@@ -4,7 +4,7 @@ const ball = (() => {
   const g = globalThis;
   // ---------------------------------------------------------------- Config
   const S = 12, W = 80, H = 45, CW = W * S, CH = H * S, HUD_H = 32;
-  const G = 250, R_BOOM = 2, ANGLE_MIN = 5, ANGLE_MAX = 85, POWER_MIN = 10, POWER_MAX = 70;
+  const G = 25, R_BOOM = 2, ANGLE_MIN = 5, ANGLE_MAX = 85, POWER_MIN = 10, POWER_MAX = 70;
 
   const T = { AIR:0, GRASS:1, DIRT:2, STONE:3, COBBLE:4, WOOD:5, LOG:6, LEAVES:7,
     TEAM0_WOOL:8, TEAM1_WOOL:9, GLASS:10, PLANKS:11, BEDROCK:12, COAL:13, IRON:14 };
@@ -13,7 +13,8 @@ const ball = (() => {
   const NATURAL = new Set([T.GRASS, T.DIRT, T.STONE, T.COAL, T.IRON]);
   const DEBRIS = { [T.GRASS]:['#6abf4b','#5aa53b'], [T.DIRT]:['#8b5e3c','#7a4d2b'], [T.STONE]:['#888','#777'],
     [T.COBBLE]:['#6a6a6a','#5a5a5a'], [T.LOG]:['#4e342e','#3e2420'], [T.LEAVES]:['#3a7a3a','#2a6a2a'],
-    [T.GLASS]:['#aaddff','#88ccff'], [T.PLANKS]:['#a67c52','#966c42'], [T.BEDROCK]:['#333','#222'],
+    [T.GLASS]:['#aaddff','#88ccff'], [T.PLANKS]:['#a67c52','#966c42'], [T.WOOD]:['#a67c52','#966c42'],
+    [T.TEAM0_WOOL]:[TEAM[0].color,TEAM[0].dark], [T.TEAM1_WOOL]:[TEAM[1].color,TEAM[1].dark],
     [T.COAL]:['#555','#333'], [T.IRON]:['#aa8866','#997755'] };
   const HARD = {}; Object.values(T).forEach(t => HARD[t] = t >= T.STONE ? (t === T.BEDROCK ? 2 : 1) : 0);
 
@@ -230,7 +231,8 @@ const ball = (() => {
   // ---------------------------------------------------------------- 3D Rendering (delegated)
   function draw(now) {
     if (window._r3d) {
-      window._r3d.draw(now);
+      window._r3d.draw(now, worldDirty);
+      worldDirty = false;
     }
   }
 

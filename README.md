@@ -12,5 +12,12 @@ Zwei Burgen, zwei Spieler an einer Tastatur, abwechselnd schießen. Wer den gegn
 | Kanone wechseln | Q | Shift rechts |
 | Feuer | Leertaste | Enter |
 
-Wind ändert sich jede Runde (Pfeil oben, Wolken). Blöcke werden zerstört, König und Kanonen stürzen nach. `M` = Ton an/aus.
-Reines HTML/Canvas/JS, keine Abhängigkeiten.
+Wind ändert sich jede Runde; der Pfeil zeigt die Windrichtung. Blöcke werden zerstört, König und Kanonen stürzen nach. `M` = Ton an/aus. Auf dem Handy teilen sich beide Spieler die Touch-Steuerung unter dem Spielfeld.
+
+Das Spiel läuft ohne Build-Schritt. Für den Browsertest mit Chromium und Node.js ≥22:
+
+```sh
+python -m http.server 8766 --bind 127.0.0.1
+# In einem zweiten Terminal (CHROME ggf. auf den Chromium-Pfad setzen):
+node tests/playability.mjs
+```
